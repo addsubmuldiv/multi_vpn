@@ -1,5 +1,10 @@
 # Changes
 
+## 0.2.8
+
+- Redesign the macOS menu bar icon as a system-tinted rounded square with
+  a transparent network glyph and connection status marks.
+
 ## 0.2.7
 
 - Keep the VPN status connected when outbound traffic is followed by 30 seconds
