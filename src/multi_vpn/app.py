@@ -9,7 +9,7 @@ from .session import Session
 from .runtime import resource_root,relaunch_args
 from . import __version__
 from .diagnostics import EventLog
-from .presentation import STATES,install_style,state_icon,badged_icon,set_state
+from .presentation import STATES,install_style,state_icon,badged_icon,macos_tray_icon,set_state
 from .update_ui import UpdateController
 
 class Signals(QObject):
@@ -84,6 +84,7 @@ class Window(QMainWindow):
         self.state_icons={state:state_icon(state) for state in STATES}
         base_icon=QIcon(str(resource_root()/'assets/icon.png'))
         self.app_icons={state:badged_icon(base_icon,state,self.state_icons) for state in STATES}
+        self.tray_icons={state:macos_tray_icon(state) for state in STATES} if sys.platform=='darwin' else self.app_icons
         self._icon_state=None
         self.event_log=EventLog(self.store.path.parent/'logs')
         self.registry=RouteRegistry();self.signals=Signals();self.signals.message.connect(self.message)
@@ -154,7 +155,7 @@ class Window(QMainWindow):
         self.tray.setContextMenu(self.tray_menu)
         self.tray.activated.connect(self.tray_activated)
         self.tray.messageClicked.connect(self.show_window)
-        self.tray.setIcon(self.app_icons['disconnected'])
+        self.tray.setIcon(self.tray_icons['disconnected'])
         if QSystemTrayIcon.isSystemTrayAvailable():self.tray.show()
     def tray_available(self):
         return QSystemTrayIcon.isSystemTrayAvailable() and self.tray.isVisible()
@@ -238,7 +239,7 @@ class Window(QMainWindow):
         self.summary.setText(text);set_state(self.summary,state)
         self.setWindowTitle('Multi VPN · '+__version__+' · '+text)
         if self._icon_state!=state:
-            self.setWindowIcon(self.app_icons[state]);self.tray.setIcon(self.app_icons[state]);self._icon_state=state
+            self.setWindowIcon(self.app_icons[state]);self.tray.setIcon(self.tray_icons[state]);self._icon_state=state
         self.tray.setToolTip('Multi VPN\n'+text)
         self.disconnect_all_action.setEnabled(not self._closing and any(self.running(p) and self.state(p.id)[0]!='disconnecting' for p in self.profiles))
         if not self._closing:

@@ -26,6 +26,21 @@ STATES = {
 }
 
 
+def _draw_state_mark(painter, mark):
+    if mark == '✓':
+        painter.drawLine(13, 24, 21, 32)
+        painter.drawLine(21, 32, 35, 16)
+    elif mark == '×':
+        painter.drawLine(16, 16, 32, 32)
+        painter.drawLine(32, 16, 16, 32)
+    elif mark == '!':
+        painter.drawLine(24, 13, 24, 26)
+        painter.drawPoint(24, 34)
+    elif mark == '…':
+        for x in (14, 24, 34):
+            painter.drawPoint(x, 24)
+
+
 def state_icon(state):
     appearance = STATES[state]
     pixmap = QPixmap(48, 48)
@@ -36,22 +51,40 @@ def state_icon(state):
     painter.setBrush(QColor(appearance.color))
     painter.drawEllipse(QRectF(3, 3, 42, 42))
     painter.setPen(QPen(QColor('white'), 4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-    if appearance.mark == '✓':
-        painter.drawLine(13, 24, 21, 32)
-        painter.drawLine(21, 32, 35, 16)
-    elif appearance.mark == '×':
-        painter.drawLine(16, 16, 32, 32)
-        painter.drawLine(32, 16, 16, 32)
-    elif appearance.mark == '!':
-        painter.drawLine(24, 13, 24, 26)
-        painter.drawPoint(24, 34)
-    elif appearance.mark == '…':
-        for x in (14, 24, 34):
-            painter.drawPoint(x, 24)
+    _draw_state_mark(painter, appearance.mark)
     painter.end()
     icon = QIcon()
     icon.addPixmap(pixmap, QIcon.Normal)
     icon.addPixmap(pixmap, QIcon.Disabled)
+    return icon
+
+
+def macos_tray_icon(state):
+    pixmap = QPixmap(48, 48)
+    pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setPen(Qt.NoPen)
+    painter.setBrush(Qt.white)
+    painter.drawRoundedRect(QRectF(5, 5, 38, 38), 8, 8)
+
+    painter.setCompositionMode(QPainter.CompositionMode_DestinationOut)
+    painter.setBrush(Qt.NoBrush)
+    painter.setPen(QPen(Qt.black, 3, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    painter.drawLine(9, 14, 19, 14)
+    painter.drawLine(19, 14, 28, 21)
+    painter.drawLine(9, 24, 27, 24)
+    painter.drawLine(9, 34, 19, 34)
+    painter.drawLine(19, 34, 28, 27)
+    painter.drawEllipse(QRectF(27, 18, 12, 12))
+    painter.translate(33, 24)
+    painter.scale(0.33, 0.33)
+    painter.translate(-24, -24)
+    painter.setPen(QPen(QColor('black'), 5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    _draw_state_mark(painter, STATES[state].mark)
+    painter.end()
+    icon = QIcon(pixmap)
+    icon.setIsMask(True)
     return icon
 
 

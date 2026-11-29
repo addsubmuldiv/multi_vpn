@@ -1,4 +1,5 @@
 import os
+import sys
 import uuid
 import pytest
 os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
@@ -81,6 +82,28 @@ def establish(window):
     session.emit('connected',vip='192.0.2.2',interface='MultiVPN-demo',routes=['192.0.2.0/24'])
     session.emit('state',state='connected',text='系统内网路由已就绪')
     return session
+
+
+def test_tray_icon_tracks_connection_state(gui):
+    _, window = gui
+    disconnected = window.tray.icon()
+    establish(window)
+    connected = window.tray.icon()
+
+    assert not disconnected.isNull() and not connected.isNull()
+    assert disconnected.pixmap(48, 48).toImage() != connected.pixmap(48, 48).toImage()
+    assert '已连接 1 条' in window.tray.toolTip()
+    if sys.platform == 'darwin':
+        assert disconnected.isMask() and connected.isMask()
+        assert not window.windowIcon().isMask()
+        image = disconnected.pixmap(48, 48).toImage()
+        assert image.pixelColor(0, 0).alpha() == 0
+        for y in (14, 24, 34):
+            assert image.pixelColor(9, y).alpha() == 0
+        assert image.pixelColor(33, 18).alpha() == 0
+        assert image.pixelColor(33, 24).getRgb() == (255, 255, 255, 255)
+    else:
+        assert connected.cacheKey() == window.windowIcon().cacheKey()
 
 
 def test_open_windows_follow_palette_changes(gui):
