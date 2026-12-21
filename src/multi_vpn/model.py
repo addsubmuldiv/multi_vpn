@@ -1,5 +1,6 @@
 from dataclasses import dataclass,asdict,field
 import ipaddress,json,pathlib,sys,threading,uuid,os
+from .affinity import SharedAdapter
 
 @dataclass
 class Profile:
@@ -41,15 +42,34 @@ class Store:
         except keyring.errors.PasswordDeleteError:pass
 
 class RouteRegistry:
-    def __init__(self):self.lock=threading.Lock();self.active={}
-    def acquire(self,owner,routes):
+    def __init__(self):
+        self.lock=threading.Lock();self.active={};self.host_only=set()
+        self.groups={}
+    def acquire(self,owner,routes,*,host_only=False,gateway=None):
         networks=[ipaddress.IPv4Network(r) for r in routes]
         if not networks:raise RuntimeError('网关未下发可用内网路由')
+        if host_only and any(n.prefixlen!=32 for n in networks):raise ValueError('仅支持单个主机地址')
         if any(n.prefixlen==0 for n in networks):raise RuntimeError('首版仅支持内网分流，不接管默认路由')
         with self.lock:
+            group=None
             for other,existing in self.active.items():
-                if other!=owner and any(a.overlaps(b) for a in networks for b in existing):
-                    raise RuntimeError('与另一条已连接 VPN 的网段重叠，请先断开冲突连接')
+                if other==owner:continue
+                # Only explicitly selected hosts may override a wider route.
+                if host_only or other in self.host_only:
+                    if set(networks).intersection(existing):raise RuntimeError('目标 IP 已由另一条 VPN 单独接管')
+                elif gateway and self.groups.get(other,(None,))[0]==gateway and networks==existing:
+                    group=self.groups[other][1]
+                elif any(a.overlaps(b) for a in networks for b in existing):
+                    raise RuntimeError('与另一条 VPN 网段重叠，请使用「指定 IP 连接」')
             self.active[owner]=networks
+            if host_only:self.host_only.add(owner)
+            else:self.host_only.discard(owner)
+            if gateway and not host_only:
+                group=group or SharedAdapter()
+                self.groups[owner]=(gateway,group)
+                return group
     def release(self,owner):
-        with self.lock:self.active.pop(owner,None)
+        with self.lock:
+            self.active.pop(owner,None)
+            self.host_only.discard(owner)
+            self.groups.pop(owner,None)

@@ -76,6 +76,18 @@ def gui(tmp_path,monkeypatch):
     app.processEvents()
 
 
+def test_host_selection_is_session_only(gui,monkeypatch):
+    from PySide6.QtWidgets import QInputDialog
+    app,window=gui
+    monkeypatch.setattr(QInputDialog,'getMultiLineText',lambda *args:('192.0.2.5',True))
+    window.target_button.click()
+    session=window.sessions[window.current().id]
+    assert str(session.targets[0])=='192.0.2.5'
+    assert not window.target_button.isEnabled()
+    session.finish()
+    window.connect_button.click()
+    assert window.sessions[window.current().id].targets==()
+
 def establish(window):
     window.connect_button.click()
     session=window.sessions[window.current().id]
@@ -551,3 +563,18 @@ def test_windows_admin_restart_preserves_configuration_directory(tmp_path,monkey
     assert calls[0][1]=='runas'
     assert '--data-dir "'+str(location.resolve())+'"' in calls[0][3]
     window.request_exit()
+
+
+def test_same_gateway_accounts_in_one_window(gui):
+    app,window=gui
+    window.profiles[1].host=window.profiles[0].host
+    window.profiles[1].username='other'
+    first=establish(window)
+    window.list.setCurrentRow(1)
+    second=establish(window)
+    assert first.is_alive() and second.is_alive()
+    assert 'TCP 自动分流' in window.info.text()
+    assert '已连接 2 条' in window.windowTitle()
+    first.finish()
+    assert 'TCP 自动分流' not in window.info.text()
+    assert second.is_alive()

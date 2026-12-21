@@ -5,7 +5,7 @@ from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBo
     QPushButton,QLabel,QLineEdit,QSpinBox,QDialog,QDialogButtonBox,QFormLayout,QMessageBox,
     QPlainTextEdit,QInputDialog,QCheckBox,QSplitter,QProgressBar,QSizePolicy,QSystemTrayIcon,QMenu)
 from .model import Profile,Store,RouteRegistry
-from .session import Session
+from .session import Session,parse_targets
 from .runtime import resource_root,relaunch_args
 from . import __version__
 from .diagnostics import EventLog
@@ -119,6 +119,8 @@ class Window(QMainWindow):
         buttons=QHBoxLayout();rl.addLayout(buttons)
         self.connect_button=QPushButton('连接');self.connect_button.setObjectName('primary');self.connect_button.clicked.connect(self.connect_selected);buttons.addWidget(self.connect_button)
         self.connect_button.setIconSize(QSize(20,20))
+        self.target_button=QPushButton('指定 IP 连接');buttons.addWidget(self.target_button)
+        self.target_button.clicked.connect(self.connect_targets)
         self.disconnect_button=QPushButton('断开');self.disconnect_button.clicked.connect(self.disconnect_selected);buttons.addWidget(self.disconnect_button)
         rl.addWidget(QLabel('连接日志'));self.logs=QPlainTextEdit();self.logs.setReadOnly(True);self.logs.setMaximumBlockCount(500);rl.addWidget(self.logs,1)
         log_location=QLabel('诊断日志：'+str(self.event_log.path) if self.event_log.handler else '诊断日志无法写入，请检查配置目录权限')
@@ -253,6 +255,7 @@ class Window(QMainWindow):
         self.connect_button.setText(appearance.button);set_state(self.connect_button,state)
         self.connect_button.setIcon(self.state_icons[state] if state!='disconnected' else QIcon())
         self.connect_button.setEnabled(bool(p) and not active and state in {'disconnected','failed','interrupted'})
+        self.target_button.setEnabled(self.connect_button.isEnabled())
         self.disconnect_button.setText('取消连接' if state in {'connecting','certificate','sms'} else '断开')
         self.disconnect_button.setEnabled(bool(active) and state in {'connecting','certificate','sms','connected'})
         for i,profile in enumerate(self.profiles):
@@ -275,6 +278,8 @@ class Window(QMainWindow):
         d=self.details.get(p.id,{})
         text=f'网关：{p.host}:{p.port}\n账号：{p.username}'
         if d:text+=f"\n虚拟 IP：{d['vip']}\n系统网卡：{d['interface']}\n内网路由："+', '.join(d['routes'])
+        if d and any(other!=p.id and info.get('interface')==d['interface'] for other,info in self.details.items()):
+            text+='\n同网关多账号 · TCP 自动分流'
         if d.get('transport'):text+='\n数据通道：'+('UDP' if d['transport']=='udp' else 'TLS / TCP')
         if d.get('mtu'):text+=f"\n隧道 MTU：{d['mtu']}"
         self.info.setText(text)
@@ -324,7 +329,17 @@ class Window(QMainWindow):
         self.memory_passwords.pop(p.id,None)
         self.states.pop(p.id,None);self.details.pop(p.id,None);self.errors.pop(p.id,None);self.connected_since.pop(p.id,None)
         self.profiles.remove(p);self.store.save(self.profiles);self.populate()
-    def connect_selected(self):
+    def connect_targets(self):
+        p=self.current()
+        if not p:return
+        text,ok=QInputDialog.getMultiLineText(self,'指定 IP 连接 · '+p.name,
+            '本次连接仅接管以下 IPv4 地址，多个地址用逗号或换行分隔。\n断开后，其他 VPN 的网段路由会重新生效。')
+        if not ok or self.current() is not p:return
+        try:targets=parse_targets(text)
+        except ValueError:
+            QMessageBox.warning(self,'地址无效','请填写有效的 IPv4 地址，不含端口或网段。');return
+        self.connect_selected(targets=targets)
+    def connect_selected(self,*,targets=()):
         if self._closing or self._shutdown_complete:return
         p=self.current()
         if not p or self.running(p):return
@@ -335,6 +350,7 @@ class Window(QMainWindow):
         self.log_lines[p.id]=[];self.details.pop(p.id,None);self.errors.pop(p.id,None);self.connected_since.pop(p.id,None)
         self.states[p.id]=('connecting','正在连接网关')
         session=Session(dataclasses.replace(p),password,self.registry,self.signals.message.emit,self.event_log)
+        session.targets=targets
         self.sessions[p.id]=session;session.start();self.refresh()
     def disconnect_selected(self):
         p=self.current()

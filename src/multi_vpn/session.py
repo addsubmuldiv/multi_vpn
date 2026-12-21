@@ -87,6 +87,18 @@ def routes_for(cfg,host):
         routes=revised
     return [str(r) for r in ipaddress.collapse_addresses(routes)]
 
+def parse_targets(text):
+    values=text.replace('，',' ').replace(',',' ').split()
+    if not values:raise ValueError('请填写目标 IPv4 地址')
+    return tuple(dict.fromkeys(ipaddress.IPv4Address(value) for value in values))
+
+def target_routes(routes,targets):
+    allowed=[ipaddress.IPv4Network(r) for r in routes]
+    for target in targets:
+        if not any(target in network for network in allowed):
+            raise RuntimeError(f'{target} 不在网关允许的内网路由范围内')
+    return [f'{target}/32' for target in targets]
+
 class Session(threading.Thread):
     def __init__(self,profile,password,registry,emit,event_log=None):
         super().__init__(daemon=True,name='vpn-'+profile.id[:8])
@@ -96,6 +108,7 @@ class Session(threading.Thread):
         self.event_log=event_log
         self.run_id=uuid.uuid4().hex
         self.metrics={}
+        self.targets=()
     def emit(self,name,**data):
         data['run_id']=self.run_id
         if name=='traffic' and self.event_log:data['log_dropped']=self.event_log.dropped
@@ -167,7 +180,10 @@ class Session(threading.Thread):
                 if cfg.get('tunnel_mode') not in (None,0,1):raise RuntimeError('暂不支持网关要求的 UDP 模式')
                 data=self.open_v1_data(token)
                 self.sockets.append(data)
-            routes=routes_for(cfg,self.profile.host);self.registry.acquire(self.profile.id,routes)
+            routes=routes_for(cfg,self.profile.host)
+            if self.targets:routes=target_routes(routes,self.targets)
+            gateway=(self.profile.host.lower(),self.profile.port,self.profile.pin)
+            group=self.registry.acquire(self.profile.id,routes,host_only=bool(self.targets),gateway=gateway)
             if self.cancel.is_set():raise Cancelled()
             mtu=validate_mtu(self.profile.mtu)
             if udp and self.profile.auto_mtu:
@@ -178,7 +194,13 @@ class Session(threading.Thread):
                 else:
                     self.emit('diagnostic',message=f'UDP 路径探测未获得确认，使用配置的 MTU {mtu}',mtu=mtu)
             self.emit('state',state='connecting',text='安装系统网卡与路由')
-            self.adapter=create_adapter('MultiVPN-'+self.profile.id[:8],cfg['vip'],routes,cfg.get('dns_servers',[]),mtu)
+            dns=cfg.get('dns_servers',[])
+            def open_adapter():
+                check_cancelled()
+                return create_adapter('MultiVPN-'+self.profile.id[:8],cfg['vip'],routes,dns,mtu)
+            def notify(message):
+                self.emit('diagnostic',message=message)
+            self.adapter=group.attach(self.profile,cfg['vip'],mtu,dns,open_adapter,notify) if group else open_adapter()
             check_cancelled()
             self.emit('connected',vip=cfg['vip'],interface=self.adapter.name,index=self.adapter.index,routes=routes,protocol=protocol,transport='udp' if udp else 'tcp',mtu=mtu)
             self.emit('state',state='connected',text='已连接 · 系统内网路由已就绪')

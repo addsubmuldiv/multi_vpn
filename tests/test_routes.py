@@ -1,6 +1,26 @@
 import threading,pytest
 from multi_vpn.model import RouteRegistry
-from multi_vpn.session import routes_for
+from multi_vpn.session import routes_for,parse_targets,target_routes
+
+@pytest.mark.parametrize('hosts_first',[True,False])
+def test_explicit_hosts_override_only_broader_routes(hosts_first):
+    registry=RouteRegistry()
+    hosts=target_routes(['10.0.0.0/8'],parse_targets('10.1.1.2，10.1.1.3\n10.1.1.2'))
+    assert hosts==['10.1.1.2/32','10.1.1.3/32']
+    entries=[('hosts',hosts,True),('auto',['10.0.0.0/8'],False)]
+    for owner,routes,explicit in entries if hosts_first else reversed(entries):
+        registry.acquire(owner,routes,host_only=explicit)
+    with pytest.raises(RuntimeError):registry.acquire('other',hosts,host_only=True)
+    registry.release('hosts')
+    with pytest.raises(RuntimeError):registry.acquire('hosts',hosts)
+
+def test_host_selection_respects_exclusions():
+    allowed=routes_for({'route_type':1,'expansion_routes':['10.0.0.0/8'],
+                        'exclude_routes':['10.2.0.0/16']},'10.1.1.1')
+    for ip in ('10.1.1.1','10.2.1.1','192.0.2.1'):
+        with pytest.raises(RuntimeError):target_routes(allowed,parse_targets('10.3.1.1,'+ip))
+    for text in ('','10.0.0.0/8','::1','10.0.0.1:22'):
+        with pytest.raises(ValueError):parse_targets(text)
 
 def test_conflicting_sessions_and_release():
     registry=RouteRegistry();registry.acquire('one',['10.0.0.0/8'])
