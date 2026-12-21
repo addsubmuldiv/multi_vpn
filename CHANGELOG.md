@@ -1,5 +1,13 @@
 # Changes
 
+## 0.2.9
+
+- Connect multiple accounts to the same gateway in one window. Sessions with
+  matching network settings share an adapter and learn which account reaches
+  each IPv4 TCP service. Established connections stay on their original account.
+- Optionally select individual IPv4 hosts for a session within the routes
+  allowed by the gateway.
+
 ## 0.2.8
 
 - Redesign the macOS menu bar icon as a system-tinted rounded square with
